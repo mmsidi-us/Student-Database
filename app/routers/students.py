@@ -4,8 +4,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models.student import Student
-from app.schemas.student import StudentCreate, StudentPatch, StudentResponse, StudentUpdate
+from app.models.students import Student
+from app.schemas.students import StudentCreate, StudentPatch, StudentResponse, StudentUpdate
 
 router = APIRouter(prefix="/students", tags=["students"])
 
