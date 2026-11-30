@@ -1,6 +1,6 @@
-# app/routers/students.py
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -20,24 +20,33 @@ def get_student_or_404(db: Session, student_id: int) -> Student:
     return student
 
 
-def _ensure_email_available(db: Session, email: str, exclude_student_id: int | None = None) -> None:
-    stmt = select(Student).where(Student.email == email)
+def _ensure_email_available(db: Session, email: str, exclude_student_id: int | None = None) -> str:
+    normalized_email = email.strip().lower()
+    stmt = select(Student).where(Student.email == normalized_email)
     if exclude_student_id is not None:
         stmt = stmt.where(Student.id != exclude_student_id)
-    existing = db.scalar(stmt)
-    if existing:
+    if db.scalar(stmt):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=f"Email '{email}' is already registered",
+            detail=f"Email '{normalized_email}' is already registered",
         )
+    return normalized_email
 
 
 @router.post("", response_model=StudentResponse, status_code=status.HTTP_201_CREATED)
 def create_student(payload: StudentCreate, db: Session = Depends(get_db)):
-    _ensure_email_available(db, payload.email)
-    student = Student(**payload.model_dump())
+    data = payload.model_dump()
+    data["email"] = _ensure_email_available(db, data["email"])
+    student = Student(**data)
     db.add(student)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Email '{data['email']}' is already registered",
+        )
     db.refresh(student)
     return student
 
@@ -52,7 +61,7 @@ def list_students(
 ):
     stmt = select(Student)
     if major is not None:
-        stmt = stmt.where(Student.major.ilike(f"%{major}%"))
+        stmt = stmt.where(Student.major.is_not(None), Student.major.ilike(f"%{major.strip()}%"))
     if min_gpa is not None:
         stmt = stmt.where(Student.gpa.is_not(None), Student.gpa >= min_gpa)
     if grade_level is not None:
@@ -70,13 +79,20 @@ def get_student(student_id: int, db: Session = Depends(get_db)):
 @router.put("/{student_id}", response_model=StudentResponse)
 def replace_student(student_id: int, payload: StudentUpdate, db: Session = Depends(get_db)):
     student = get_student_or_404(db, student_id)
-    _ensure_email_available(db, payload.email, exclude_student_id=student_id)
-
     data = payload.model_dump()
+    data["email"] = _ensure_email_available(db, data["email"], exclude_student_id=student_id)
+
     for field, value in data.items():
         setattr(student, field, value)
 
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Email '{data['email']}' is already registered",
+        )
     db.refresh(student)
     return student
 
@@ -86,13 +102,20 @@ def patch_student(student_id: int, payload: StudentPatch, db: Session = Depends(
     student = get_student_or_404(db, student_id)
     updates = payload.model_dump(exclude_unset=True)
 
-    if "email" in updates:
-        _ensure_email_available(db, updates["email"], exclude_student_id=student_id)
+    if "email" in updates and updates["email"] is not None:
+        updates["email"] = _ensure_email_available(db, updates["email"], exclude_student_id=student_id)
 
     for field, value in updates.items():
         setattr(student, field, value)
 
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Email is already registered",
+        )
     db.refresh(student)
     return student
 
