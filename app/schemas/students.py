@@ -1,30 +1,48 @@
 # app/schemas/students.py
-from pydantic import BaseModel, Field, EmailStr, ConfigDict
+from datetime import datetime
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
-class StudentBase(BaseModel):
-    name: str = Field(..., description="The full legal name of the student")
-    email: EmailStr = Field(..., description="The official institutional email address")
-    grade_level: int = Field(..., ge=1, le=12, description="The current grade level (1 through 12)")
-    gpa: float = Field(..., ge=0.0, le=4.0, description="The Cumulative Grade Point Average (0.0 to 4.0)")
 
-class StudentCreate(StudentBase):
-    pass
+class StudentCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=120)
+    email: EmailStr
+    major: str | None = Field(default=None, max_length=120)
+    gpa: float | None = Field(default=None, ge=0.0, le=4.0)
+    grade_level: str | None = Field(default=None, max_length=50)
+    is_enrolled: bool = True
 
-class StudentResponse(StudentBase):
+
+class StudentUpdate(BaseModel):
+    """Full replacement (PUT): name and email required; major and gpa optional."""
+
+    name: str = Field(..., min_length=1, max_length=120)
+    email: EmailStr
+    major: str | None = Field(default=None, max_length=120)
+    gpa: float | None = Field(default=None, ge=0.0, le=4.0)
+    grade_level: str | None = Field(default=None, max_length=50)
+    is_enrolled: bool = True
+
+
+class StudentPatch(BaseModel):
+    """Partial update (PATCH): all fields optional."""
+
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    email: EmailStr | None = None
+    major: str | None = Field(default=None, max_length=120)
+    gpa: float | None = Field(default=None, ge=0.0, le=4.0)
+    grade_level: str | None = Field(default=None, max_length=50)
+    is_enrolled: bool | None = None
+
+
+class StudentResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
+    name: str
+    email: EmailStr
+    major: str | None = None
+    gpa: float | None = None
+    grade_level: str | None = None
     is_enrolled: bool
-
-    # Pydantic V2 modern configuration with illustrative example schema
-    model_config = ConfigDict(
-        from_attributes=True,
-        json_schema_extra={
-            "example": {
-                "id": 1,
-                "name": "Sidi Mohamed",
-                "email": "sidi@example.com",
-                "grade_level": 11,
-                "gpa": 3.95,
-                "is_enrolled": True
-            }
-        }
-    )
+    created_at: datetime
+    updated_at: datetime
